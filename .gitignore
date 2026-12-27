@@ -1,0 +1,5 @@
+build/
+output/
+Rplots.pdf
+.Rhistory
+.DS_Store

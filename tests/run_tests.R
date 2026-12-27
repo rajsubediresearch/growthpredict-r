@@ -1,0 +1,40 @@
+# Rscript tests/run_tests.R   (a few seconds)
+.here <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)); source(file.path(dirname(.here), "..", "load.R"))
+ok <- function(what, pass) { cat(if (pass) "ok    " else "FAIL  ", what, "\n", sep = ""); if (!pass) quit(status = 1) }
+near <- function(x, y, tol) all(abs(x / y - 1) < tol)
+d <- load_timeseries("Most_Recent_Timeseries_US-CDC")[1:20, ]
+
+# The GLM/GRM solver reproduces the closed forms of its special cases
+t <- 0:30; z <- c(0.4, 1, 0.5, 5000, 3)
+ok("GRM with p = 1 equals Richards", near(growth_cumulative(z, t, GRM), growth_cumulative(z, t, RICH), 1e-8))
+z[3] <- 1
+ok("GLM with p = 1 equals logistic", near(growth_cumulative(z, t, GLM), growth_cumulative(z, t, LM), 1e-8))
+z <- c(2, 0.7, 1, 1e9, 3)
+ok("GLM with huge K is close to GGM", near(growth_cumulative(z, 0:10, GLM), growth_cumulative(z, 0:10, GGM), 1e-4))
+
+# The models in C, used for fitting, equal the models in R
+zc <- c(r = 1.2, p = 0.9, a = 0.6, K = 9000, I0 = 5, alpha = 0, d = 0)
+for (f in -1:5) { zz <- zc; if (f == GOM) zz["a"] <- 0.2; if (f %in% c(EXP, GGM)) zz["r"] <- 0.3
+  pb <- .problem(.growth_symbols(), zz, zz, zz, rep(FALSE, 7), 0:30, numeric(31), 0, 0, 5, model = list(flag = f))
+  ok(paste(model_name(f), "in C equals R"), near(as.vector(.curve(pb, zz, 0:30)$curve), growth_incidence(zz, 0:30, f), 1e-6)) }
+
+# Reference fits from the toolbox's Python version (commit dea620d), window 1-20, fixI0 = 1
+ref <- list(list(GLM, 0, 317792.875, c(1.7296, 0.85267, 28545)), list(GRM, 0, 142705.382, c(0.91095, 1, 28855)),
+            list(LM, 0, 4088544.64, c(0.63535, 1, 22297)), list(GOM, 0, 2717075.7, c(1.4738, 1, 1)),
+            list(GLM, 3, NA, c(1.5314, 0.86777, 28258)), list(GRM, 4, NA, c(0.8428, 1, 28666)))
+for (x in ref) {
+  set.seed(1); f <- fit_growth(d, x[[1]], x[[2]])
+  ok(sprintf("%s, method %d matches Python", model_name(x[[1]]), x[[2]]),
+     f$converged && near(f$P[c("r", "p", "K")], x[[4]], 2e-3) && (is.na(x[[3]]) || near(f$fval, x[[3]], 1e-5)))
+}
+
+# Reproduction number, doubling times and baseline: values of the Python version
+r <- get_Rt(d[, 1], d[, 2])
+ok("Rt equals Python", near(r$Rt[c(300, 1000, 1900)], c(2.24904408, 1.29488788, 0.70466677), 1e-7))
+ok("doubling times equal Python", near(doubling_times(d[, 2], 1, 50)$doubling_time[2:4], c(2.175, 1.24110738, 1.2314022), 1e-7))
+ok("flat baseline equals Python", all(abs(baseline_forecast(d[, 2], 4)[21:22, 51] - c(558.85, 217.26)) < 1e-6))
+
+# Same seed, same answer, whatever the number of cores
+go <- function(k) { set.seed(5); Run_Fit_GrowthModels(1, 1, 20, options_fit(B = 12), cores = k, output_dir = NULL, verbose = FALSE)$params }
+if (.Platform$OS.type != "windows") ok("1 core and 2 cores agree", identical(go(1), go(2)))
+cat("All tests passed\n")

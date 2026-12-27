@@ -1,0 +1,42 @@
+cff-version: 1.2.0
+message: "Please cite the original toolbox paper (references) together with this software."
+title: "growthpredict-r: fitting and forecasting epidemic growth models in R"
+type: software
+version: "0.2.1"
+date-released: "2026-12-27"
+license: GPL-3.0-only
+repository-code: "https://github.com/rajsubediresearch/growthpredict-r"
+authors:
+  - family-names: Subedi
+    given-names: "Raj Kumar"
+    affiliation: "Georgia State University School of Public Health"
+    orcid: "https://orcid.org/0000-0002-9173-4063"
+references:
+  - type: article
+    title: "GrowthPredict: A toolbox and tutorial-based primer for fitting and forecasting growth trajectories using phenomenological growth models"
+    authors:
+      - family-names: Chowell
+        given-names: "Gerardo"
+      - family-names: Bleichrodt
+        given-names: "Amanda"
+      - family-names: Dahal
+        given-names: "Sushma"
+      - family-names: Tariq
+        given-names: "Amna"
+      - family-names: Roosa
+        given-names: "Kimberlyn"
+      - family-names: Hyman
+        given-names: "James M."
+      - family-names: Luo
+        given-names: "Ruiyan"
+    journal: "Scientific Reports"
+    volume: 14
+    start: 1630
+    year: 2024
+    doi: "10.1038/s41598-024-51852-8"
+  - type: software
+    title: "GrowthPredict-Toolbox"
+    authors:
+      - family-names: Chowell
+        given-names: Gerardo
+    repository-code: "https://github.com/gchowell/GrowthPredict-Toolbox"
