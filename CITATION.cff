@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "Please cite the original toolbox paper (references) together with this software."
 title: "growthpredict-r: fitting and forecasting epidemic growth models in R"
 type: software
-version: "0.2.1"
-date-released: "2026-12-27"
+version: "0.3.0"
+date-released: "2026-12-31"
 license: GPL-3.0-only
 repository-code: "https://github.com/rajsubediresearch/growthpredict-r"
 authors:

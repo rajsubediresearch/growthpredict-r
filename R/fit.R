@@ -53,7 +53,7 @@ initial_params <- function(y, flag1) {
 # data1: two columns, time and incidence. Returns a list.
 fit_growth <- function(data1, flag1, method1 = 0, fixI0 = TRUE, nstarts = 10,
                        horizon = 0, seed = NULL, LB = NULL, UB = NULL,
-                       rBounds = NULL, step = 1e-6) {
+                       rBounds = NULL, step = 1e-6, maxit = 200L) {
   tt <- data1[, 1] - data1[1, 1]; y <- data1[, 2]
   if (!method1 %in% c(0, 1, 3, 4, 5)) stop("method1 must be 0, 1, 3, 4 or 5.")
   if (length(y) < 3 || any(!is.finite(y))) stop("Need at least 3 finite observations.")
@@ -85,10 +85,10 @@ fit_growth <- function(data1, flag1, method1 = 0, fixI0 = TRUE, nstarts = 10,
 
   pb <- .problem(.growth_symbols(), LB, UB, z0, seq_along(LB) %in% c(1, 4, 6), tt, y, method1, conditioned, 5,
                  couple = if (saturated) c(4, 5), gap = gap, model = list(flag = flag1))
-  r <- .multistart(pb, z0, nstarts, step)
+  r <- .multistart(pb, z0, nstarts, step, maxit)
   P <- r$z; fval <- r$f; converged <- r$ok; free <- which(UB > LB)
-  if (!is.finite(fval)) stop("Fit failed: no start point gave a valid objective. ",
-                             "A first observation of zero with fixI0 = TRUE is a common cause.")
+  if (!is.finite(fval)) stop(.condition("no_fit", paste("Fit failed: no start point gave a valid objective.",
+                             "A first observation of zero with fixI0 = TRUE is a common cause.")))
   P <- setNames(P, PARAM_NAMES)
 
   tolB <- 1e-3
@@ -102,10 +102,11 @@ fit_growth <- function(data1, flag1, method1 = 0, fixI0 = TRUE, nstarts = 10,
     L2 <- LB; U2 <- UB; L2[1] <- min(LB[1], 1e-3); U2[1] <- max(UB[1], 10)
     alt <- fit_growth(data1, flag1, method1, fixI0, nstarts, horizon, seed = P, LB = L2, UB = U2)
     if (alt$converged && (!converged || alt$fval < fval)) return(alt)
+    if (alt$fval < fval - .fit_tol(fval, method1)) converged <- FALSE       # a better point exists but is not confirmed
   }
 
   curve <- as.vector(.curve(pb, P, c(tt, max(tt) + seq_len(horizon)))$curve)
   list(P = P, fval = fval, fitcurve = curve[seq_along(y)], curve = curve,
-       converged = converged, startAgreement = r$agreement, conditioned = conditioned,
+       converged = converged, startAgreement = r$agreement, startConvergence = r$conv, conditioned = conditioned,
        nfree = length(free), LB = LB, UB = UB, atLB = atLB, atUB = atUB)
 }

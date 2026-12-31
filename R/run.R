@@ -4,11 +4,13 @@ options_fit <- function(...) {
   o <- list(cadfilename1 = "Most_Recent_Timeseries_US-CDC", caddisease = "Mpox",
             datatype = "cases", method1 = 0, dist1 = 0, numstartpoints = 10, B = 300,
             flag1 = GLM, fixI0 = 1, forecastingperiod = 0,
-            windowsize1 = 20, tstart1 = 1, tend1 = 1, rBounds = NULL, baselineWindow = 1)
+            windowsize1 = 20, tstart1 = 1, tend1 = 1, rBounds = NULL, baselineWindow = 1,
+            bootstrapMinAcceptance = 1, bootstrapReviewThreshold = 0.99)
   new <- list(...)
   bad <- setdiff(names(new), names(o))
   if (length(bad)) stop("Unknown option: ", paste(bad, collapse = ", "))
   o[names(new)] <- new
+  .check_policy(o)
   if (o$method1 != 0) o$dist1 <- o$method1  # noise follows the likelihood
   o
 }
@@ -39,8 +41,10 @@ load_timeseries <- function(name, input_dir = "input") {
     warning("Window ", i, ": first observation is zero, replaced by 0.01 for the fit.", call. = FALSE)
     data1[1, 2] <- 0.01
   }
-  fit <- fit_growth(data1, o$flag1, o$method1, o$fixI0 == 1, o$numstartpoints, h, rBounds = o$rBounds)
-  if (!fit$converged) stop("Window ", i, ": the fit to the data did not converge.")
+  check <- function(boot, fit, why = NULL) .check_bootstrap(i, boot, fit, o$B, o$bootstrapMinAcceptance, o$bootstrapReviewThreshold, why)
+  fit <- tryCatch(fit_growth(data1, o$flag1, o$method1, o$fixI0 == 1, o$numstartpoints, h, rBounds = o$rBounds),
+                  no_fit = function(e) check(list(), NULL, conditionMessage(e)))
+  if (!fit$converged) check(list(), fit, "The fit to the data did not converge.")
   cond <- fit$conditioned; y <- data1[, 2]
   aicc <- growth_aicc(fit$fval, n, fit$nfree, o$method1, cond)
 
@@ -58,28 +62,15 @@ load_timeseries <- function(name, input_dir = "input") {
 
   M <- o$B
   seeds <- sample.int(.Machine$integer.max, M)  # one per refit: same result for any `cores`
-  one <- function(j) {
+  one <- function(j) tryCatch({
     set.seed(seeds[j])
     b <- cbind(data1[, 1], add_noise(fit$fitcurve, 1, dist1, f1, d, cond)[, 1])
-    seed <- fit$P; r <- NULL; msg <- "did not converge"
-    for (k in 1:2) {                            # second try: more starts, finer step
-      r <- tryCatch(fit_growth(b, o$flag1, o$method1, cond, c(1, 3)[k], h, seed = seed,
-                               LB = fit$LB, UB = fit$UB, step = c(1e-6, 1e-7)[k]),
-                    error = function(e) { msg <<- conditionMessage(e); NULL })
-      if (is.list(r) && r$converged) break
-    }
-    if (is.null(r) || !r$converged) return(msg)
-    ff <- if (o$method1 == 0) f1 else r$P[["alpha"]]
-    dd <- if (o$method1 == 0) 1 else r$P[["d"]]
-    list(P = r$P, curve = r$curve, noisy = add_noise(r$curve, 20, dist1, ff, dd, cond))
-  }
-  old <- .Random.seed
-  boot <- if (cores > 1) parallel::mclapply(seq_len(M), one, mc.cores = cores, mc.set.seed = FALSE)
-          else lapply(seq_len(M), one)
-  assign(".Random.seed", old, envir = globalenv())
-  bad <- !vapply(boot, is.list, NA)
-  if (any(bad)) stop("Window ", i, ": ", sum(bad), " of ", M, " bootstrap refits failed, no intervals issued. First message: ",
-                      as.character(boot[bad][[1]]))
+    .refit(function(k, step, maxit) fit_growth(b, o$flag1, o$method1, cond, k, h, seed = fit$P, LB = fit$LB, UB = fit$UB, step = step, maxit = maxit),
+           function(r) list(P = r$P, curve = r$curve, noisy = add_noise(r$curve, 20, dist1, if (o$method1 == 0) f1 else r$P[["alpha"]],
+                                                                        if (o$method1 == 0) 1 else r$P[["d"]], cond)))
+  }, error = conditionMessage)
+  old <- .Random.seed; boot <- .par_lapply(seq_len(M), one, cores); assign(".Random.seed", old, envir = globalenv())
+  audit <- check(boot, fit); boot <- boot[vapply(boot, is.list, NA)]        # only accepted refits are used from here on
 
   Pb <- do.call(rbind, lapply(boot, `[[`, "P"))
   draws <- do.call(cbind, lapply(boot, `[[`, "noisy"))
@@ -100,7 +91,7 @@ load_timeseries <- function(name, input_dir = "input") {
   forecast <- data.frame(window = i, time = data1[1, 1] + seq_len(n + h) - 1,
                          period = rep(c("calibration", "forecast"), c(n, h)),
                          observed = yy, model = fit$curve, Q, check.names = FALSE)
-  list(window = i, fit = fit, AICc = aicc, params = params, Pboot = Pb,
+  list(window = i, fit = fit, bootstrap = audit, AICc = aicc, params = params, Pboot = Pb,
        curves = do.call(cbind, lapply(boot, `[[`, "curve")), draws = draws, forecast = forecast, data1 = data1, prior = sum(data[seq_len(i - 1), 2]),
        calibration = summarise_scores(s[1:n, ]),
        performance = if (h > 0) data.frame(window = i, scores_by_horizon(s[n + seq_len(h), ], if (!is.null(base)) base[n + seq_len(h), ])))
@@ -116,28 +107,33 @@ run_growth <- function(o, input_dir = "input", output_dir = "output", cores = de
   if (anyNA(data[min(windows):(max(windows) + o$windowsize1 - 1), 2]))
     stop("Missing observations in a calibration window.")
   t0 <- proc.time()[["elapsed"]]; .growth_symbols()
-  res <- lapply(windows, function(i) {
+  X <- .each_window(windows, function(i) {
     w <- .run_window(data, i, o, cores)
     if (verbose) {
-      cat(sprintf("\n%s, window %d (rows %d-%d), AICc %.2f\n", model_name(o$flag1), i, i,
-                  i + o$windowsize1 - 1, w$AICc[["AICc"]]))
+      cat(sprintf("\n%s, window %d (rows %d-%d), AICc %.2f, bootstrap %s (%d/%d)\n", model_name(o$flag1), i, i,
+                  i + o$windowsize1 - 1, w$AICc[["AICc"]], w$bootstrap$status, w$bootstrap$accepted, w$bootstrap$requested))
       print(transform(w$params[w$params$estimated, c("parameter", "estimate", "lower", "upper")],
                       estimate = signif(estimate, 5), lower = signif(lower, 5), upper = signif(upper, 5)),
             row.names = FALSE)
     }
     w
   })
+  res <- X$windows; windows <- vapply(res, `[[`, 0, "window")
+  tag <- sprintf("%s-%s-method-%d-dist-%d-cal-%d-h-%d-%s", model_name(o$flag1),
+                 if (o$fixI0 == 1) "fixI0" else "freeI0", o$method1, o$dist1, o$windowsize1,
+                 o$forecastingperiod, sub("\\.txt$", "", o$cadfilename1))
+  if (!is.null(output_dir)) {
+    dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+    write.csv(X$bootstrap, file.path(output_dir, paste0("bootstrap-diagnostics-", tag, ".csv")), row.names = FALSE)
+  }
+  if (!length(res)) .no_window(X$bootstrap)
   bind <- function(k) do.call(rbind, lapply(res, `[[`, k))
-  out <- list(options = o, windows = res, params = bind("params"), forecast = bind("forecast"),
+  out <- list(options = o, windows = res, bootstrap = X$bootstrap, params = bind("params"), forecast = bind("forecast"),
               performance = bind("performance"),
               calibration = data.frame(window = windows, bind("calibration")),
               AICc = data.frame(window = windows, bind("AICc")),
               seconds = proc.time()[["elapsed"]] - t0)
   if (!is.null(output_dir)) {
-    dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
-    tag <- sprintf("%s-%s-method-%d-dist-%d-cal-%d-h-%d-%s", model_name(o$flag1),
-                   if (o$fixI0 == 1) "fixI0" else "freeI0", o$method1, o$dist1, o$windowsize1,
-                   o$forecastingperiod, sub("\\.txt$", "", o$cadfilename1))
     for (k in c("params", "forecast", "calibration", "AICc", if (o$forecastingperiod > 0) "performance"))
       write.csv(out[[k]], file.path(output_dir, paste0(k, "-", tag, ".csv")), row.names = FALSE)
     if (plot) {

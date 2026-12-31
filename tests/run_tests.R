@@ -37,4 +37,28 @@ ok("flat baseline equals Python", all(abs(baseline_forecast(d[, 2], 4)[21:22, 51
 # Same seed, same answer, whatever the number of cores
 go <- function(k) { set.seed(5); Run_Fit_GrowthModels(1, 1, 20, options_fit(B = 12), cores = k, output_dir = NULL, verbose = FALSE)$params }
 if (.Platform$OS.type != "windows") ok("1 core and 2 cores agree", identical(go(1), go(2)))
+
+# Failed refits, forced: fit_growth is replaced by a version that fails in chosen refits
+ok("bootstrap status", identical(vapply(c(300, 299, 297, 296, 285, 284, 0), bootstrap_status, "", 300),
+                               c("PASS", "PASS WITH WARNING", "PASS WITH WARNING", "REVIEW", "REVIEW", "FAIL", "FAIL")))
+.fit <- fit_growth
+force_fail <- function(which, tries, ...) {
+  n <- 0; last <- NULL; k <- 0
+  fit_growth <<- function(data1, ..., LB = NULL) {
+    r <- .fit(data1, ..., LB = LB); if (is.null(LB)) return(r)                    # the fit to the data
+    if (identical(last, data1)) k <<- k + 1 else { n <<- n + 1; k <<- 1; last <<- data1 }
+    if (n %in% which && k <= tries) r$converged <- FALSE; r
+  }
+  on.exit(fit_growth <<- .fit); set.seed(5)
+  suppressWarnings(run_growth(options_forecast(B = 20, ...), cores = 1, output_dir = NULL, verbose = FALSE))
+}
+x <- force_fail(0, 0); y <- force_fail(3, 2)
+ok("a refit is retried on the same data", y$bootstrap$recovered == 1 && y$bootstrap$status == "PASS" && near(y$windows[[1]]$Pboot[, "r"], x$windows[[1]]$Pboot[, "r"], 1e-4))
+ok("one unresolved refit: no results (default)", inherits(try(force_fail(3, 3), silent = TRUE), "try-error"))
+y <- force_fail(3, 3, bootstrapMinAcceptance = 0.95)
+ok("one unresolved refit is left out if allowed", y$bootstrap$status == "REVIEW" && identical(y$windows[[1]]$Pboot, x$windows[[1]]$Pboot[-3, ]))
+y <- force_fail(3, 3, tend1 = 2)
+ok("a withheld window does not stop the others", identical(y$bootstrap$status, c("FAIL", "PASS")) && all(y$forecast$window == 2))
+r <- vapply(1:3, function(k) { set.seed(k); f <- fit_growth(as.matrix(load_timeseries("curve-covid-nyc-cases"))[22:41, ], LM, 4); if (f$converged) f$fval else NA }, 0)
+ok("New York example of GrowthPredict 1.2.5 (178.94)", all(abs(r - 178.94) < 0.005))
 cat("All tests passed\n")
