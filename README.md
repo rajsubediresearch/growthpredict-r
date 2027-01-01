@@ -1,7 +1,7 @@
 # growthpredict-r
 
 R version of the core of the [GrowthPredict toolbox](https://github.com/gchowell/GrowthPredict-Toolbox) (Chowell and colleagues).
-Version 0.3.0 ([changes](NEWS.md)), still being tested. The fitting runs in C. No R packages are needed, only a C compiler (on a Mac, `xcode-select --install`).
+Version 0.3.1 ([changes](NEWS.md)), still being tested. The fitting runs in C. No R packages are needed, only a C compiler (on a Mac, `xcode-select --install`).
 
 ## Start
 

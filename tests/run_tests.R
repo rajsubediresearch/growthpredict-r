@@ -61,4 +61,10 @@ y <- force_fail(3, 3, tend1 = 2)
 ok("a withheld window does not stop the others", identical(y$bootstrap$status, c("FAIL", "PASS")) && all(y$forecast$window == 2))
 r <- vapply(1:3, function(k) { set.seed(k); f <- fit_growth(as.matrix(load_timeseries("curve-covid-nyc-cases"))[22:41, ], LM, 4); if (f$converged) f$fval else NA }, 0)
 ok("New York example of GrowthPredict 1.2.5 (178.94)", all(abs(r - 178.94) < 0.005))
+x <- as.matrix(load_timeseries("Most_Recent_Timeseries_US-CDC"))[1:12, 1:2]
+ok("unused parameters cannot vary (GrowthPredict 1.2.6)", all(vapply(-1:5, function(m) {
+  f <- fit_growth(x, m, 0, nstarts = 2); free <- f$UB > f$LB; U <- f$UB; U[!free & PARAM_NAMES != "I0"] <- 20
+  inherits(try(fit_growth(x, m, 0, nstarts = 1, seed = f$P, LB = f$LB, UB = U), silent = TRUE), "try-error") &&
+    fit_growth(x, m, 0, nstarts = 1, seed = f$P, LB = f$LB, UB = f$UB)$converged
+}, NA)))
 cat("All tests passed\n")

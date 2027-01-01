@@ -1,5 +1,12 @@
 # Changes
 
+## 0.3.1 (1 Jan 2027)
+
+Follows GrowthPredict 1.2.6. Results do not change.
+
+- `fit_growth()` with your own `LB` and `UB` now stops if a parameter that the model or method does not use can vary. Such a parameter was counted
+  in AICc. `run_growth()` sets the bounds itself and was not affected.
+
 ## 0.3.0 (31 Dec 2026)
 
 Follows GrowthPredict 1.2.5. The best fits, intervals and forecasts of 105 test runs are identical to 0.2.1.

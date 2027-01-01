@@ -60,6 +60,8 @@ fit_growth <- function(data1, flag1, method1 = 0, fixI0 = TRUE, nstarts = 10,
   supplied <- !is.null(LB)
   if (supplied) {
     z0 <- seed
+    used <- c(TRUE, flag1 %in% c(GGM, GLM, GRM), flag1 %in% c(GRM, RICH, GOM), flag1 %in% c(GLM, GRM, LM, RICH), TRUE, method1 >= 3, method1 == 5)
+    if (any(bad <- !used & UB > LB)) stop("Set LB = UB for parameters this model or method does not use: ", paste(PARAM_NAMES[bad], collapse = ", "), ".")
   } else {
     box <- .fit_box(tt, y, if (is.null(seed)) initial_params(y, flag1) else seed,
                     flag1, method1, fixI0, rBounds)
