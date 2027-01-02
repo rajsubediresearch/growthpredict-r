@@ -66,6 +66,10 @@ fit_growth <- function(data1, flag1, method1 = 0, fixI0 = TRUE, nstarts = 10,
     box <- .fit_box(tt, y, if (is.null(seed)) initial_params(y, flag1) else seed,
                     flag1, method1, fixI0, rBounds)
     LB <- box$LB; UB <- box$UB; z0 <- box$seed
+    if (flag1 == 2 && is.null(seed) && nstarts > 1) {      # start from the best generalized logistic or Richards fit, so GRM never fits worse than either
+      inner <- lapply(c(1, 4), function(f) tryCatch(fit_growth(data1, f, method1, fixI0, nstarts, rBounds = rBounds), error = function(e) list(fval = Inf)))
+      b <- inner[[which.min(vapply(inner, `[[`, 0, "fval"))]]; if (is.finite(b$fval)) z0 <- b$P
+    }
   }
 
   # K must stay above I0 for the saturating models

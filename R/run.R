@@ -42,9 +42,12 @@ load_timeseries <- function(name, input_dir = "input") {
     data1[1, 2] <- 0.01
   }
   check <- function(boot, fit, why = NULL) .check_bootstrap(i, boot, fit, o$B, o$bootstrapMinAcceptance, o$bootstrapReviewThreshold, why)
+  if (all(data[if (o$fixI0 == 1) rows[-1] else rows, 2] == 0)) check(list(), NULL, "All observations used in the fit are zero.")
   fit <- tryCatch(fit_growth(data1, o$flag1, o$method1, o$fixI0 == 1, o$numstartpoints, h, rBounds = o$rBounds),
                   no_fit = function(e) check(list(), NULL, conditionMessage(e)))
   if (!fit$converged) check(list(), fit, "The fit to the data did not converge.")
+  if (o$flag1 %in% c(2, 4) && fit$P[["a"]] == 0) check(list(), fit, "The shape a is zero, so the curve is not defined.")
+  if (o$method1 == 0 && fit$fval == 0) check(list(), fit, "The fit is exact, so its error variance and AICc are not defined.")
   cond <- fit$conditioned; y <- data1[, 2]
   aicc <- growth_aicc(fit$fval, n, fit$nfree, o$method1, cond)
 

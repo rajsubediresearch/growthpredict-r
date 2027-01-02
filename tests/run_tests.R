@@ -67,4 +67,9 @@ ok("unused parameters cannot vary (GrowthPredict 1.2.6)", all(vapply(-1:5, funct
   inherits(try(fit_growth(x, m, 0, nstarts = 1, seed = f$P, LB = f$LB, UB = U), silent = TRUE), "try-error") &&
     fit_growth(x, m, 0, nstarts = 1, seed = f$P, LB = f$LB, UB = f$UB)$converged
 }, NA)))
+x <- cbind(0:29, c(4, 0, 2, 3, 2, 2, 2, 1, 1, 1, 1, 1, 79, 46, 63, 103, 185, 228, 276, 405, 530, 705, 1181, 2086, 2526, 2054, 2445, 3319, 4729, 4261))
+ok("GRM never fits worse than GLM or Richards", all(vapply(1:6, function(s) { set.seed(s); f <- vapply(c(GRM, GLM, RICH), function(m) fit_growth(x, m, 1)$fval, 0); f[1] <= min(f[2:3]) + 0.01 }, NA)))
+d <- tempfile(); dir.create(d); write.table(cbind(0:29, c(rep(0, 18), 2, 5, 9, 15, 20, 18, 14, 9, 5, 3, 2, 1)), file.path(d, "zeros.txt"), row.names = FALSE, col.names = FALSE)
+set.seed(1); z <- suppressWarnings(run_growth(options_forecast(cadfilename1 = "zeros", flag1 = LM, method1 = 1, dist1 = 1, B = 10, windowsize1 = 16, tstart1 = 1, tend1 = 10), input_dir = d, output_dir = NULL, cores = 1, verbose = FALSE))
+ok("windows with only zeros are left out (GrowthPredict 1.2.7)", identical(z$bootstrap$status == "FAIL", 1:10 <= 3) && grepl("zero", z$bootstrap$reason[1]) && all(is.finite(z$AICc$AICc)))
 cat("All tests passed\n")

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.2 (1 Jan 2027)
+
+Follows GrowthPredict 1.2.7.
+
+- Windows where every observation used in the fit is zero are left out and marked FAIL. Before, they gave a flat forecast and a meaningless AICc.
+  The same holds for an exact least-squares fit and for a shape `a` of zero.
+- The generalized Richards model also starts from the best GLM and Richards fits, so it cannot fit worse than either. Before, 5 of 396 test fits did.
+  Rerun GRM analyses; the other models do not change.
+
 ## 0.3.1 (1 Jan 2027)
 
 Follows GrowthPredict 1.2.6. Results do not change.
